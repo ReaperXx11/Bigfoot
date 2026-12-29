@@ -182,3 +182,81 @@ function updateLighting(){
  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
  gl.useProgram(P);gl.uniformMatrix4fv(U.uLight,false,m);gl.uniform1f(U.uShade,1);
 }
+  this.v(a,n,col,light);this.v(b,n,col,light);this.v(c,n,col,light);}
+ quad(a,b,c,d,col,l){this.tri(a,b,c,col,l);this.tri(a,c,d,col,l);}
+ box(x,y,z,sx,sy,sz,col,l,yaw=0){const c=Math.cos(yaw),s=Math.sin(yaw),p=[];
+  for(let i=0;i<8;i++){const dx=(i&1?.5:-.5)*sx,dy=(i&2?.5:-.5)*sy,dz=(i&4?.5:-.5)*sz;p.push([x+dx*c+dz*s,y+dy,z-dx*s+dz*c]);}
+  for(const f of [[4,5,7,6],[1,0,2,3],[5,1,3,7],[0,4,6,2],[6,7,3,2],[0,1,5,4]])this.quad(p[f[0]],p[f[1]],p[f[2]],p[f[3]],col,l);}
+ cone(x,y,z,r0,r1,h,n,col,l){for(let i=0;i<n;i++){const a=i/n*6.2832,b=(i+1)/n*6.2832;
+  const p=[x+Math.cos(a)*r0,y,z+Math.sin(a)*r0],q=[x+Math.cos(b)*r0,y,z+Math.sin(b)*r0],
+   s=[x+Math.cos(b)*r1,y+h,z+Math.sin(b)*r1],t=[x+Math.cos(a)*r1,y+h,z+Math.sin(a)*r1];
+  this.tri(p,t,s,col,l);if(r0>0)this.tri(p,s,q,col,l);}}
+ /* smooth ellipsoid for organic shapes */
+ blob(x,y,z,rx,ry,rz,col,l=1,nu=9,nv=6){const at=(i,j)=>{const a=i/nu*6.2832,b=j/nv*3.1416-1.5708,u=[Math.cos(b)*Math.cos(a),Math.sin(b),Math.cos(b)*Math.sin(a)];
+   const n=[u[0]/rx,u[1]/ry,u[2]/rz],m=Math.hypot(...n)||1;return [[x+u[0]*rx,y+u[1]*ry,z+u[2]*rz],[n[0]/m,n[1]/m,n[2]/m]];};
+  for(let i=0;i<nu;i++)for(let j=0;j<nv;j++){const a=at(i,j),b=at(i+1,j),c=at(i+1,j+1),d=at(i,j+1);
+   for(const q of [a,b,c,a,c,d])this.v(q[0],q[1],col,l);}}
+ /* tube along z (open ended) */
+ ring(x,y,z0,z1,r,col,n=14,l=1){for(let i=0;i<n;i++){const a=i/n*6.2832,b=(i+1)/n*6.2832;
+  this.quad([x+Math.cos(a)*r,y+Math.sin(a)*r,z0],[x+Math.cos(b)*r,y+Math.sin(b)*r,z0],[x+Math.cos(b)*r,y+Math.sin(b)*r,z1],[x+Math.cos(a)*r,y+Math.sin(a)*r,z1],col,l);}}
+ upload(){this.n=this.d.length/10;this.buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,this.buf);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(this.d),gl.STATIC_DRAW);this.d=null;return this;}}
+const mk=f=>{const m=new Mesh();f(m);return m.upload();};
+
+/* ---------- shadows, campfires and lamps ---------- */
+const SM=2048,SR=55,SD=200;
+const canShadow=SHADOWS&&gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT).precision>0;
+const depthProg=prog(`attribute vec3 aP;uniform mat4 uLight;void main(){gl_Position=uLight*vec4(aP,1.);}`,
+PREC+`void main(){vec4 e=fract(gl_FragCoord.z*vec4(1.,255.,65025.,16581375.));e-=e.yzww*vec4(1./255.,1./255.,1./255.,0.);gl_FragColor=e;}`);
+const depthPos=gl.getAttribLocation(depthProg,'aP'),depthMat=gl.getUniformLocation(depthProg,'uLight');
+const shadowTex=gl.createTexture(),shadowFB=gl.createFramebuffer(),shadowRB=gl.createRenderbuffer();
+gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,shadowTex);
+gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,SM,SM,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,gl.NEAREST);
+for(const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE);
+gl.activeTexture(gl.TEXTURE0);
+gl.bindRenderbuffer(gl.RENDERBUFFER,shadowRB);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,SM,SM);
+gl.bindFramebuffer(gl.FRAMEBUFFER,shadowFB);
+gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,shadowTex,0);
+gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,shadowRB);
+gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+gl.useProgram(P);gl.uniform1i(U.uMap,1);
+for(const u of [U.uFire,U.uLampA,U.uLampB])gl.uniform4f(u,0,-999,0,1);
+
+let lights=null,shadeX=1e9,shadeZ=1e9,shadeSun=[0,0,0];
+function lightSpots(){
+ const fires=[],lamps=[],at=(x,z,up,r)=>({x,z,y:groundY(x,z)+up,r});
+ for(const {x,z,kind} of POIS){
+  if(kind==='trailer'){fires.push(at(x-9,z-6,.9,16));lamps.push(at(x,z,2.4,8));}
+  if(kind==='village'){fires.push(at(x,z,.9,16));
+   for(const [dx,dz] of [[-7,-7],[8,8],[-8,9]])lamps.push(at(x+dx,z+dz,2.8,11));
+   for(const [dx,dz] of [[-22,-18],[0,-24],[22,-16],[-24,6],[24,10],[-12,23],[13,24]])lamps.push(at(x+dx,z+dz,2.5,8));}
+  if(kind==='cabin'){fires.push(at(x+2,z+8,.9,16));lamps.push(at(x,z,2.5,8));}
+  if(kind==='camp')fires.push(at(x,z,.9,16));
+  if(kind==='tower')lamps.push(at(x+9,z+3,2.5,8));
+ }
+ return {fires,lamps};}
+function updateLighting(){
+ if(!lights)lights=lightSpots();
+ gl.useProgram(P);gl.uniform1f(U.uTime,performance.now()/1000%3600);
+ const far=l=>Math.hypot(l.x-me.x,l.z-me.z),byDist=(a,b)=>far(a)-far(b);
+ lights.fires.sort(byDist);lights.lamps.sort(byDist);
+ const set=(u,l)=>gl.uniform4f(u,l.x,l.y,l.z,l.r);
+ set(U.uFire,lights.fires[0]);set(U.uLampA,lights.lamps[0]);set(U.uLampB,lights.lamps[1]);
+ const f=env.sun;
+ if(!canShadow||(Math.hypot(me.x-shadeX,me.z-shadeZ)<6&&f[0]*shadeSun[0]+f[1]*shadeSun[1]+f[2]*shadeSun[2]>.99996))return;
+ shadeX=me.x;shadeZ=me.z;shadeSun=[...f];
+ const len=Math.hypot(f[0],f[2])||1,r=[f[2]/len,0,-f[0]/len],u=[f[1]*r[2]-f[2]*r[1],f[2]*r[0]-f[0]*r[2],f[0]*r[1]-f[1]*r[0]];
+ const c=[me.x,groundY(me.x,me.z),me.z],dot=a=>a[0]*c[0]+a[1]*c[1]+a[2]*c[2],texel=2*SR/SM,snap=v=>Math.round(v/texel)*texel;
+ const m=new Float32Array([r[0]/SR,u[0]/SR,-f[0]/SD,0, r[1]/SR,u[1]/SR,-f[1]/SD,0, r[2]/SR,u[2]/SR,-f[2]/SD,0,
+  -snap(dot(r))/SR,-snap(dot(u))/SR,dot(f)/SD,1]);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,shadowFB);gl.viewport(0,0,SM,SM);gl.enable(gl.DEPTH_TEST);
+ gl.clearColor(1,1,1,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ gl.useProgram(depthProg);gl.uniformMatrix4fv(depthMat,false,m);
+ for(const a of A)gl.disableVertexAttribArray(a);
+ gl.enableVertexAttribArray(depthPos);
+ for(const k of chunks.values())if(Math.hypot(k.x-me.x,k.z-me.z)<SR+80){
+  gl.bindBuffer(gl.ARRAY_BUFFER,k.mesh.buf);gl.vertexAttribPointer(depthPos,3,gl.FLOAT,false,40,0);gl.drawArrays(gl.TRIANGLES,0,k.mesh.n);}
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+ gl.useProgram(P);gl.uniformMatrix4fv(U.uLight,false,m);gl.uniform1f(U.uShade,1);
+}
