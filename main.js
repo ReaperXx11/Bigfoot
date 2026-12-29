@@ -182,14 +182,16 @@ function xrControls(frame,dt){
  hapticHands=hands;
  const L=btn.left,R=btn.right,hw=mul(rig,head.m),headPos=[hw[12],hw[13],hw[14]];
  let used=false;
- if(L){if(Math.hypot(L.ax,L.ay)>.15){moveX=L.ax;moveZ=L.ay;}run=L.down(3);if(L.hit[0])me.flash=!me.flash;if(L.hit[4])cycle();if(L.hit[5]){me.yaw+=0;use();}}
+  const atHead=h=>h&&h.grip[13]>headPos[1]-.06&&Math.hypot(h.grip[12]-headPos[0],h.grip[13]-headPos[1],h.grip[14]-headPos[2])<.3;
+ for(const s of ['left','right'])if(btn[s]&&btn[s].hit[0]&&atHead(hands[s])){me.flash=!me.flash;click(.4,4000);hands[s].pulse(.6,40);}
+ if(L){if(Math.hypot(L.ax,L.ay)>.15){moveX=L.ax;moveZ=L.ay;}run=L.down(3);if(L.hit[4])cycle();if(L.hit[5]){me.yaw+=0;use();}}
  used=vrReload(dt,hands.left,hands.right,L&&L.down(1),L&&L.hit[1],headPos);
  if(L&&L.hit[1]&&!used)use();
  if(R){if(Math.abs(R.ax)>.7&&snapReady){me.yaw-=Math.sign(R.ax)*Math.PI/6;snapReady=false;}if(Math.abs(R.ax)<.3)snapReady=true;
   if(R.ay>.8&&Math.abs(R.ax)<.4&&trapReady){placeTrap();trapReady=false;}if(R.ay<.3)trapReady=true;
   const m=hands.right&&hands.right.ray;
   if(keypad&&m){keypadRay(m,R.hit[0]);if(R.hit[5])pressKey('X');}
-  else{if(R.down(0)&&m){const sy=SIGHT[me.cur];attack(xf(m,[0,sy,-.02]),[-m[8],-m[9],-m[10]],hands.right);}
+  else{if(R.down(0)&&m&&!atHead(hands.right)){const sy=SIGHT[me.cur];attack(xf(m,[0,sy,-.02]),[-m[8],-m[9],-m[10]],hands.right);}
    if(R.hit[5])reloadButton();}
   if(R.hit[1])use();if(R.hit[4])cycle();}
  me.aim=false;
@@ -215,7 +217,7 @@ function xrFrame(time,frame){
  // hands relative to the player, for teammates to see
  const gy=groundY(me.x,me.z),rel=h=>h?Array.from(mul(trs(-me.x,-gy,-me.z),h.grip),v=>Math.round(v*1000)/1000):null;localHands=[rel(hands.left),rel(hands.right)];
  if((hudDirty-=dt)<0){updateHud();hudDirty=keypad?.03:.12;}
- const rig=rigMatrix(),hw=mul(rig,hm),lh=hands.left,rh=hands.right,src=lh?lh.ray:hw;
+ const rig=rigMatrix(),hw=mul(rig,hm),lh=hands.left,rh=hands.right,src=hw;
  const fp=[src[12],src[13],src[14]],fd=[-src[8],-src[9],-src[10]];
  const gunOn=rh&&!me.down&&!keypad;
  if(gunOn&&me.cur==='rifle'&&!me.rl){const g=rh.ray,o=xf(g,[0,SIGHT.rifle,-.25]),world=new Float32Array(g);world[12]=o[0];world[13]=o[1];world[14]=o[2];
@@ -228,7 +230,7 @@ function xrFrame(time,frame){
   if(gunOn){const kick=me.cur==='knife'?-1.2:me.cur==='shotgun'?.35:.18,g=mul(rh.ray,trs(0,0,recoil*.05,0,recoil*kick));
    drawGun(g,me.cur,me.rl);if(me.cur==='crossbow')drawDot(g);
    if(me.cur==='rifle'&&!me.rl)panel(vp,mul(g,trs(0,SIGHT.rifle,-.022)),scopeTex,.064,.064,true);}
-  if(lh){draw(torch,lh.ray);
+  if(lh)
    const r=me.rl;if(r&&r.hold&&r.stage==='ammo')draw({revolver:PART.loader,shotgun:PART.shell,rifle:PART.mag,crossbow:PART.bolt}[r.w],lh.grip);
    else draw(HUNTER.hand,mul(lh.grip,trs(0,-.01,.03)));
    panel(vp,mul(lh.grip,trs(-.04,.14,.02,0,-.75)),wrist.t,.17,.252);}
